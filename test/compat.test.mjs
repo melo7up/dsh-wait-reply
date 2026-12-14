@@ -18,15 +18,15 @@ function host(waitLength = 1) {
   }
 }
 
-test('a 0.2 runtime with the verified methods is accepted', () => {
-  for (const version of ['0.2.2-rc.2', '0.2.2-rc.5', '0.2.2-rc.10', '0.2.2', '0.2.3', '0.2.3-rc.1']) {
+test('a supported runtime with the verified methods is accepted', () => {
+  for (const version of ['0.2.2-rc.2', '0.2.2-rc.5', '0.2.2-rc.10', '0.2.2', '0.2.3-rc.1', '0.2.9', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1']) {
     assert.equal(runtimeSupported(version), true, version)
     assert.deepEqual(assessHost(host(), version), { ok: true, version })
   }
 })
 
 test('a different or unknown runtime stays inactive', () => {
-  for (const version of ['0.2.2-rc.1', '0.2.1', '0.3.0-rc.1', '0.3.0', '1.0.0', '0.2.2-rc.02']) {
+  for (const version of ['0.2.2-rc.1', '0.2.1', '0.3.0-alpha.1', '0.3.0-rc.0', '0.4.0-rc.1', '0.4.0', '1.0.0', '0.2.2-rc.02']) {
     assert.equal(runtimeSupported(version), false, version)
     assert.equal(assessHost(host(), version).ok, false, version)
   }

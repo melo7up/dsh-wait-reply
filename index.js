@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto'
 export const name = 'dsh-wait-reply'
 export const inject = ['subagents']
 // Same range as package.json engines.dsh. DSH compares it with includePrerelease,
-// so this covers 0.2.2-rc.2 onward through 0.2.x, and stops before 0.3.0-rc.1.
-export const SUPPORTED_RANGE = '^0.2.2-rc.2'
+// so this covers 0.2.2-rc.2 onward through 0.2.x and 0.3.0-rc.1 onward through 0.3.x.
+export const SUPPORTED_RANGE = '^0.2.2-rc.2 || ^0.3.0-rc.1'
 
 const GUIDANCE_NAME = 'dsh-wait-reply'
 const GUIDANCE = [
@@ -266,13 +266,16 @@ function isInactive(error) {
   return error?.code === 'INACTIVE_EFFECT' || String(error?.message ?? error).includes('INACTIVE_EFFECT')
 }
 
-const RANGE_MIN = Object.freeze({ major: 0, minor: 2, patch: 2, pre: Object.freeze(['rc', '2']) })
-const RANGE_MAX = Object.freeze({ major: 0, minor: 3, patch: 0, pre: Object.freeze(['0']) })
+// Each caret range of SUPPORTED_RANGE as an inclusive lower bound and an exclusive upper bound.
+const SUPPORTED_BOUNDS = [
+  { min: parseVersion('0.2.2-rc.2'), max: parseVersion('0.3.0-0') },
+  { min: parseVersion('0.3.0-rc.1'), max: parseVersion('0.4.0-0') },
+]
 
 export function runtimeSupported(version) {
   const parsed = parseVersion(version)
   if (parsed === undefined) return false
-  return compareVersion(parsed, RANGE_MIN) >= 0 && compareVersion(parsed, RANGE_MAX) < 0
+  return SUPPORTED_BOUNDS.some(({ min, max }) => compareVersion(parsed, min) >= 0 && compareVersion(parsed, max) < 0)
 }
 
 function parseVersion(version) {
