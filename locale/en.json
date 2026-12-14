@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Wait for replies",
-    "description": "Waits for child and current-turn background results, then requests a complete final answer in the same turn."
+    "description": "Waits for child and current-turn background results, requests a complete final answer in the same turn, and clears post-collapse bottom spacers."
   }
 }
