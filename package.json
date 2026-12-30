@@ -1,7 +1,20 @@
 {
   "name": "dsh-wait-reply",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Waits for child and background results, requests a complete final answer in the same root turn, and clears post-collapse bottom spacers.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness"
+  ],
+  "homepage": "https://github.com/melo7up/dsh-wait-reply#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/melo7up/dsh-wait-reply.git"
+  },
+  "bugs": {
+    "url": "https://github.com/melo7up/dsh-wait-reply/issues"
+  },
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -12,7 +25,6 @@
   },
   "files": [
     "index.js",
-    "github-update.js",
     "client.js",
     "cordis.patch.yml",
     "locale/en.json",
@@ -25,7 +37,9 @@
     "dsh": "^0.2.2-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs && node test/isolate.mjs"
+    "test:unit": "node --test test/*.test.mjs",
+    "test": "npm run test:unit && node test/isolate.mjs",
+    "release": "node tools/release.mjs"
   },
   "dsh": {
     "bundle": {

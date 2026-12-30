@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { collectRepoPluginEntry, validateMarketIndex } from '../tools/market-index.mjs'
+import { bumpVersion, parseReleaseArgs } from '../tools/release.mjs'
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+
+test('bumpVersion increments patch, minor, major, and accepts explicit SemVer', () => {
+  assert.equal(bumpVersion('0.1.8', 'patch'), '0.1.9')
+  assert.equal(bumpVersion('0.1.8', 'minor'), '0.2.0')
+  assert.equal(bumpVersion('0.1.8', 'major'), '1.0.0')
+  assert.equal(bumpVersion('0.1.8', '0.1.8'), '0.1.8')
+  assert.equal(bumpVersion('0.1.8', '0.2.0-rc.1'), '0.2.0-rc.1')
+})
+
+test('bumpVersion rejects invalid versions and build metadata', () => {
+  assert.throws(() => bumpVersion('0.1.8+local.1', 'patch'), /Invalid current version/)
+  assert.throws(() => bumpVersion('0.1.8', 'v0.1.9'), /Invalid release target/)
+  assert.throws(() => bumpVersion('0.1.8', '0.1.9+build.1'), /Invalid release target/)
+  assert.throws(() => bumpVersion('0.1.8', 'next'), /Invalid release target/)
+})
+
+test('parseReleaseArgs handles defaults, forwarded separator, and flags', () => {
+  assert.deepEqual(parseReleaseArgs([]), {
+    target: 'patch',
+    message: undefined,
+    dryRun: false,
+    push: true,
+    help: false,
+  })
+  assert.deepEqual(parseReleaseArgs(['--', 'minor', '-m', 'feat: new view', '--dry-run', '--no-push']), {
+    target: 'minor',
+    message: 'feat: new view',
+    dryRun: true,
+    push: false,
+    help: false,
+  })
+  assert.deepEqual(parseReleaseArgs(['0.1.8', '--message=feat: initial release']), {
+    target: '0.1.8',
+    message: 'feat: initial release',
+    dryRun: false,
+    push: true,
+    help: false,
+  })
+  assert.throws(() => parseReleaseArgs(['--unknown']), /Unknown option/)
+  assert.throws(() => parseReleaseArgs(['patch', 'minor']), /Unexpected extra argument/)
+  assert.throws(() => parseReleaseArgs(['-m']), /Missing commit message/)
+})
+
+test('collectRepoPluginEntry builds valid format-1 entry for dsh-wait-reply', () => {
+  const entry = collectRepoPluginEntry(repoRoot, {
+    name: 'dsh-wait-reply',
+    repoUrl: 'https://github.com/melo7up/dsh-wait-reply',
+    author: 'melo7up',
+  })
+  assert.equal(entry.name, 'dsh-wait-reply')
+  assert.ok(entry.title?.en && entry.title?.zh)
+  assert.ok(entry.icon?.startsWith('data:image/svg+xml;base64,'))
+  assert.ok(entry.versions.length >= 1)
+  assert.ok(entry.versions.every((v) => v.source.type === 'git' && /^[0-9a-f]{40}$/.test(v.source.commit)))
+  validateMarketIndex({
+    format: 1,
+    title: { en: 'Test' },
+    plugins: [entry],
+  })
+})
+
+test('validateMarketIndex rejects invalid commit SHA, relative icon, and missing en title', () => {
+  assert.throws(() => validateMarketIndex({
+    format: 1,
+    title: { zh: '只有中文' },
+    plugins: [],
+  }), /en/)
+
+  assert.throws(() => validateMarketIndex({
+    format: 1,
+    title: { en: 'Test' },
+    plugins: [{
+      name: 'demo',
+      icon: 'icon.svg',
+      versions: [{
+        version: '1.0.0',
+        publishTimestamp: 1700000000,
+        source: { type: 'git', url: 'https://github.com/a/b', commit: '0'.repeat(40) },
+      }],
+    }],
+  }), /absolute HTTPS or inline data URL/)
+
+  assert.throws(() => validateMarketIndex({
+    format: 1,
+    title: { en: 'Test' },
+    plugins: [{
+      name: 'demo',
+      versions: [{
+        version: '1.0.0',
+        publishTimestamp: 1700000000,
+        source: { type: 'git', url: 'https://github.com/a/b', commit: 'bad-sha' },
+      }],
+    }],
+  }), /40-hex-digit SHA/)
+})

@@ -23,23 +23,55 @@
 
 ## 安装
 
-本插件是一个无依赖的本地 bundle。在**不是正在使用的桌面 profile** 上，可以：
+推荐通过 DSH 0.4 原生「自定义插件索引」订阅安装与更新（无需 npm 账号）：
+
+1. 打开 DSH **插件** → 左侧「实验性插件」中开启 **自定义插件索引**。
+2. 切换到顶部 **发现** 标签页 → 点击 **添加索引源** → 粘贴以下地址保存：
+
+```text
+git+https://github.com/melo7up/dsh-wait-reply.git?ref=dsh-index
+```
+
+3. 在列表中找到 **等待回复** 点击安装；后续有新版本时，**发现**页会直接显示 **更新** 按钮。
+
+也可以直接从 GitHub 安装（未占用的离线 profile）：
+
+```sh
+dsh plugin --profile <name> add github:melo7up/dsh-wait-reply
+```
+
+开发调试时也可以从本地目录安装（离线 profile）：
 
 ```sh
 dsh plugin --profile <name> add /absolute/path/to/dsh-wait-reply
 ```
 
-正在运行的 DeepSeek Harness 桌面端独占 `desktop` profile，应用内应使用 **设置 → 插件** 从本地目录安装。完全退出应用后，才可以用上面的命令管理该 profile。
+正在运行的 DeepSeek Harness 桌面端独占 `desktop` profile，应用内应使用 **插件 → 发现** 或 **+ 添加插件** 安装。完全退出应用后，才可以用上面的命令管理该 profile。
 
 版本读不到、落在兼容范围之外，或 `waitForTreeWork` 接口不匹配时，插件的宿主逻辑保持未激活，会话回到原生收尾，不会阻止 DSH 启动。DSH 0.4 把 `data-conversation-overscroll` 移到了外层滚动区；插件根据占位元素所属的聊天根节点判断是否贴底，不再依赖这个外层标记。
 
-## 从 GitHub 更新
+## 更新与发布
 
-`0.1.7` 起，支持相应扩展点的 DSH 0.4 可在 **插件 → 我的 → 等待回复 → 检查 GitHub 更新** 查看新版。插件只检查 [melo7up/dsh-wait-reply 的稳定版本标签](https://github.com/melo7up/dsh-wait-reply/tags)，不检查分支上的未发布提交。找到新版时，会核对固定提交上的包名、版本和 DSH 兼容范围。
+### 用户更新
 
-当前安装来源必须是这个仓库的完整提交，才能点「确认更新」。本地包、分支、标签或其他仓库来源都不允许在这里换源。确认后由 DSH 安装该提交，失败时尝试恢复旧版。无需 npm 登录或插件市场；「我的」右上角的全局刷新行为没有改变。
+订阅 `git+https://github.com/melo7up/dsh-wait-reply.git?ref=dsh-index` 后，打开 DSH **插件 → 发现** 即可看到可用的新版本并原地点击 **更新**（兼容现有的 GitHub 安装，无需卸载重装）。
 
-维护者发布后续版本时，将稳定标签（例如 `v0.1.7`）指向清单版本一致的已推送提交，并推送该标签。只推送 `main` 不会让这个按钮看到新版。
+### 维护者发布
+
+仓库已配置 `.github/workflows/release.yml`、`tools/release.mjs` 和共享索引生成器 `tools/market-index.mjs`（完全基于 GitHub，无需 npm 账号或额外 Secret）：
+
+```sh
+npm run release                         # patch 递增，如 0.1.8 -> 0.1.9
+npm run release -- minor                # minor 递增，如 0.1.8 -> 0.2.0
+npm run release -- major                # major 递增，如 0.1.8 -> 1.0.0
+npm run release -- 0.1.8 -m "说明"       # 指定版本号与提交信息
+npm run release -- --dry-run            # 仅预览，不修改文件或推送
+npm run release -- --no-push            # 仅本地提交，不推送
+```
+
+推送到 `main` 后：
+- 本地 `release` 脚本会立即把最新提交同步写入 `melo7up/dsh-wait-reply` 的 `dsh-index` 分支 `index.json`。
+- GitHub Actions 会自动运行单元测试、创建 `vX.Y.Z` tag 与 GitHub Release，并再次刷新 `dsh-index` 分支索引。
 
 ## 关闭
 
