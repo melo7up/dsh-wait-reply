@@ -5,7 +5,6 @@
   const FLOW_ATTR = 'data-chat-flow'
   const FOLLOWING_ATTR = 'data-chat-following-tail'
   const FOLDING_ATTR = 'data-input-fold'
-  const ROOT_SELECTOR = '[data-conversation-overscroll]'
 
   function findColumn(spacer) {
     const list = spacer?.parentElement
@@ -17,12 +16,8 @@
   }
 
   function findRoot(spacer) {
-    const list = spacer?.parentElement
-    if (!list) return null
-    if (typeof spacer.closest === 'function') {
-      return spacer.closest(ROOT_SELECTOR) ?? list.parentElement
-    }
-    return list.parentElement
+    // Chat root > list > spacer. DSH 0.4 moved overscroll to a shared outer scrollport.
+    return spacer?.parentElement?.parentElement ?? null
   }
 
   function clearIfEligible(spacer) {

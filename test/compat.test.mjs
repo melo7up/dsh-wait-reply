@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { apply, assessHost, hostVersionFromText, runtimeSupported } from '../index.js'
+import { apply, assessHost, hostVersionFromText, runtimeSupported, SUPPORTED_RANGE } from '../index.js'
 
 function host(waitLength = 1) {
   function rootOf(agent) { return agent }
@@ -25,8 +25,17 @@ test('a supported runtime with the verified methods is accepted', () => {
   }
 })
 
+test('the manifest and runtime self-check both declare the 0.4 release line', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.engines.dsh, SUPPORTED_RANGE)
+  assert.ok(pkg.engines.dsh.split(' || ').includes('^0.4.0-rc.1'))
+  for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.0', '0.4.1']) {
+    assert.deepEqual(assessHost(host(), version), { ok: true, version })
+  }
+})
+
 test('a different or unknown runtime stays inactive', () => {
-  for (const version of ['0.2.2-rc.1', '0.2.1', '0.3.0-alpha.1', '0.3.0-rc.0', '0.4.0-rc.1', '0.4.0', '1.0.0', '0.2.2-rc.02']) {
+  for (const version of ['0.2.2-rc.1', '0.2.1', '0.3.0-alpha.1', '0.3.0-rc.0', '0.4.0-alpha.3', '0.4.0-rc.0', '0.5.0-alpha.1', '0.5.0', '1.0.0', '0.2.2-rc.02']) {
     assert.equal(runtimeSupported(version), false, version)
     assert.equal(assessHost(host(), version).ok, false, version)
   }

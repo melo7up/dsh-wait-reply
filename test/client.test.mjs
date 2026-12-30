@@ -194,8 +194,8 @@ function createDomHarness() {
   documentElement._ownerRoot = documentElement
   const document = { documentElement, body: null }
 
-  function createChatTree({ following = true, folding = false } = {}) {
-    const root = new FakeElement('div', { 'data-conversation-overscroll': 'none' })
+  function createChatTree({ following = true, folding = false, sharedScrollport = false } = {}) {
+    const root = new FakeElement('div', sharedScrollport ? {} : { 'data-conversation-overscroll': 'none' })
     if (following) root.setAttribute('data-chat-following-tail', '')
     const scroller = new FakeElement('div')
     const column = new FakeElement('div', { 'data-chat-flow': '' })
@@ -203,7 +203,11 @@ function createDomHarness() {
     const spacer = new FakeElement('div', { 'data-chat-turn-spacer': '', 'aria-hidden': 'true' })
     scroller.append(column, spacer)
     root.append(scroller)
-    return { root, scroller, column, spacer }
+    const container = sharedScrollport
+      ? new FakeElement('div', { 'data-conversation-scroll': '', 'data-conversation-overscroll': 'none' })
+      : root
+    if (sharedScrollport) container.append(root)
+    return { container, root, scroller, column, spacer }
   }
 
   return {
@@ -302,27 +306,29 @@ test('preserves spacer height when reader is scrolled up (not following tail)', 
   dispose()
 })
 
-test('preserves spacer during 110ms input fold and clears when data-input-fold finishes without height rewrite', async () => {
-  const dom = createDomHarness()
-  const { root, column, spacer } = dom.createChatTree({ following: true, folding: true })
-  dom.document.documentElement.append(root)
+for (const [layout, sharedScrollport] of [['legacy', false], ['0.4', true]]) {
+  test(`${layout} preserves spacer during input fold and clears on finish without height rewrite`, async () => {
+    const dom = createDomHarness()
+    const { container, column, spacer } = dom.createChatTree({ folding: true, sharedScrollport })
+    dom.document.documentElement.append(container)
 
-  const { registrations } = await loadClient({
-    document: dom.document,
-    MutationObserver: dom.MutationObserver,
+    const { registrations } = await loadClient({
+      document: dom.document,
+      MutationObserver: dom.MutationObserver,
+    })
+    const dispose = registrations[0].factory().apply()
+
+    spacer.style.height = '240px'
+    await flushMicrotasks()
+    assert.equal(spacer.style.height, '240px')
+
+    // Simulate foldDriver.finish() removing data-input-fold without rewriting spacer.style.height.
+    column.removeAttribute('data-input-fold')
+    await flushMicrotasks()
+    assert.equal(spacer.style.height, '')
+    dispose()
   })
-  const dispose = registrations[0].factory().apply()
-
-  spacer.style.height = '240px'
-  await flushMicrotasks()
-  assert.equal(spacer.style.height, '240px')
-
-  // Simulate foldDriver.finish() removing data-input-fold without rewriting spacer.style.height
-  column.removeAttribute('data-input-fold')
-  await flushMicrotasks()
-  assert.equal(spacer.style.height, '')
-  dispose()
-})
+}
 
 test('clears spacer when fold finishes scrolled up and React subsequently marks following tail', async () => {
   const dom = createDomHarness()
@@ -337,6 +343,41 @@ test('clears spacer when fold finishes scrolled up and React subsequently marks 
 
   spacer.style.height = '240px'
   await flushMicrotasks()
+  column.removeAttribute('data-input-fold')
+  await flushMicrotasks()
+  assert.equal(spacer.style.height, '240px')
+
+  root.setAttribute('data-chat-following-tail', '')
+  await flushMicrotasks()
+  assert.equal(spacer.style.height, '')
+  dispose()
+})
+
+test('0.4 clears completion spacers using the inner Chat root, not the shared scrollport', async () => {
+  const dom = createDomHarness()
+  const { container, spacer } = dom.createChatTree({ sharedScrollport: true })
+  dom.document.documentElement.append(container)
+  const { registrations } = await loadClient({ document: dom.document, MutationObserver: dom.MutationObserver })
+  const dispose = registrations[0].factory().apply()
+
+  spacer.style.height = '320px'
+  await flushMicrotasks()
+  assert.equal(spacer.style.height, '')
+  dispose()
+})
+
+test('0.4 preserves a spacer during input fold and only clears it once Chat follows the tail again', async () => {
+  const dom = createDomHarness()
+  const { container, root, column, spacer } = dom.createChatTree({ sharedScrollport: true, folding: true })
+  dom.document.documentElement.append(container)
+  const { registrations } = await loadClient({ document: dom.document, MutationObserver: dom.MutationObserver })
+  const dispose = registrations[0].factory().apply()
+
+  spacer.style.height = '240px'
+  await flushMicrotasks()
+  assert.equal(spacer.style.height, '240px')
+
+  root.removeAttribute('data-chat-following-tail')
   column.removeAttribute('data-input-fold')
   await flushMicrotasks()
   assert.equal(spacer.style.height, '240px')

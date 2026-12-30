@@ -1,6 +1,6 @@
 {
   "name": "dsh-wait-reply",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Waits for child and background results, requests a complete final answer in the same root turn, and clears post-collapse bottom spacers.",
   "license": "MIT",
   "type": "module",
@@ -21,7 +21,7 @@
     "LICENSE"
   ],
   "engines": {
-    "dsh": "^0.2.2-rc.2 || ^0.3.0-rc.1"
+    "dsh": "^0.2.2-rc.2 || ^0.3.0-rc.1 || ^0.4.0-rc.1"
   },
   "scripts": {
     "test": "node --test test/compat.test.mjs test/client.test.mjs && node test/isolate.mjs"
