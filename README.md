@@ -33,6 +33,14 @@ dsh plugin --profile <name> add /absolute/path/to/dsh-wait-reply
 
 版本读不到、落在兼容范围之外，或 `waitForTreeWork` 接口不匹配时，插件的宿主逻辑保持未激活，会话回到原生收尾，不会阻止 DSH 启动。DSH 0.4 把 `data-conversation-overscroll` 移到了外层滚动区；插件根据占位元素所属的聊天根节点判断是否贴底，不再依赖这个外层标记。
 
+## 从 GitHub 更新
+
+`0.1.7` 起，支持相应扩展点的 DSH 0.4 可在 **插件 → 我的 → 等待回复 → 检查 GitHub 更新** 查看新版。插件只检查 [melo7up/dsh-wait-reply 的稳定版本标签](https://github.com/melo7up/dsh-wait-reply/tags)，不检查分支上的未发布提交。找到新版时，会核对固定提交上的包名、版本和 DSH 兼容范围。
+
+当前安装来源必须是这个仓库的完整提交，才能点「确认更新」。本地包、分支、标签或其他仓库来源都不允许在这里换源。确认后由 DSH 安装该提交，失败时尝试恢复旧版。无需 npm 登录或插件市场；「我的」右上角的全局刷新行为没有改变。
+
+维护者发布后续版本时，将稳定标签（例如 `v0.1.7`）指向清单版本一致的已推送提交，并推送该标签。只推送 `main` 不会让这个按钮看到新版。
+
 ## 关闭
 
 在设置里停用插件行 `dsh-wait-reply`。有热重载的环境会立刻解除插件正在进行的等待、去掉监听与前端空白垫子清理，并移除内部指导，之后的轮次恢复原生收尾与原生占位高度。子智能体和后台任务不会被插件取消。
@@ -88,7 +96,7 @@ dsh plugin --profile <name> remove dsh-wait-reply
 ## 测试
 
 ```sh
-node --test test/compat.test.mjs test/client.test.mjs
+node --test test/*.test.mjs
 node test/isolate.mjs --packages /path/to/node_modules/@deepseek-ai
 ```
 

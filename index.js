@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
+import { updateCheckRoute } from './github-update.js'
 
 // Holds a root turn open until child and current-turn background work settles.
 // Does not cancel children, rewrite message sources, or decide task success.
@@ -32,6 +35,7 @@ export const apply = (ctx) => {
 
   const releases = new Set()
   registerGuidance(ctx)
+  if (assessment.version.startsWith('0.4.')) registerUpdateCheck(ctx, assessment.version)
   ctx.on('agent/turn-stopping', (payload) => joinRoot(ctx, payload, releases))
   return () => releaseAll(releases)
 }
@@ -57,6 +61,10 @@ export function assessHost(ctx, version = readHostVersion(ctx)) {
 }
 
 export function readHostVersion(ctx) {
+  return hostPackageFromText(hostHints(ctx))?.version
+}
+
+function hostHints(ctx) {
   const haystack = [new Error().stack ?? '']
   const push = (value) => {
     if (typeof value === 'string' && value !== '') haystack.push(value)
@@ -70,16 +78,21 @@ export function readHostVersion(ctx) {
       push(entry?.ctx?.baseUrl)
     }
   } catch { /* loader inspection is only a version hint */ }
-  return hostVersionFromText(haystack.join('\n'))
+  return haystack.join('\n')
 }
 
 export function hostVersionFromText(text) {
+  return hostPackageFromText(text)?.version
+}
+
+function hostPackageFromText(text) {
   const seen = new Set()
   for (const root of moduleRoots(text)) {
     if (seen.has(root)) continue
     seen.add(root)
-    const version = readPackageVersion(join(root, '@deepseek-ai', 'dsh-app-boot', 'package.json'))
-    if (version !== undefined) return version
+    const file = join(root, '@deepseek-ai', 'dsh-app-boot', 'package.json')
+    const version = readPackageVersion(file)
+    if (version !== undefined) return { file, version }
   }
   return undefined
 }
@@ -97,6 +110,21 @@ function moduleRoots(text) {
     roots.push(path)
   }
   return roots
+}
+
+function registerUpdateCheck(ctx, runtime) {
+  const boot = hostPackageFromText(hostHints(ctx))
+  if (boot?.version !== runtime) return
+  const compatible = async (manifest) => {
+    const entry = createRequire(boot.file).resolve('@deepseek-ai/dsh-app-boot')
+    const { evaluatePluginCompatibility } = await import(pathToFileURL(entry).href)
+    return evaluatePluginCompatibility(manifest, runtime) === undefined
+  }
+  ctx.inject(['webServer'], (scope) => {
+    // The version comes from this loaded package, not from a browser query parameter.
+    const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
+    scope.effect(() => scope.webServer.register(updateCheckRoute(version, compatible)), 'dsh-wait-reply: GitHub update check')
+  })
 }
 
 function registerGuidance(ctx) {
