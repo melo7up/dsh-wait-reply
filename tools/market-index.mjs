@@ -1,27 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-export const INDEX_REPO_SSH = 'git@github.com:melo7up/dsh-wait-reply.git'
 export const INDEX_BRANCH = 'dsh-index'
-export const INDEX_SOURCE_URL = 'git+https://github.com/melo7up/dsh-wait-reply.git?ref=dsh-index'
-
-export const PLUGINS = [
-  {
-    name: 'dsh-wait-reply',
-    repoUrl: 'https://github.com/melo7up/dsh-wait-reply',
-    cloneUrl: 'https://github.com/melo7up/dsh-wait-reply.git',
-    author: 'melo7up',
-  },
-  {
-    name: 'dsh-token-usage-stats',
-    repoUrl: 'https://github.com/melo7up/dsh-token-usage-stats',
-    cloneUrl: 'https://github.com/melo7up/dsh-token-usage-stats.git',
-    author: 'melo7up',
-  },
-]
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 const COMMIT_RE = /^[0-9a-f]{40}$/
@@ -78,6 +61,38 @@ export function compareSemver(a, b) {
     if (diff !== 0) return diff
   }
   return 0
+}
+
+/**
+ * Read package name, canonical HTTPS repository URL, author, and index URL from a repo's package.json.
+ * @param {string} repoDir
+ */
+export function resolveRepoMeta(repoDir) {
+  const pkg = JSON.parse(readFileSync(join(repoDir, 'package.json'), 'utf8'))
+  if (typeof pkg?.name !== 'string' || !PACKAGE_NAME_RE.test(pkg.name)) {
+    throw new Error(`Invalid package name in ${join(repoDir, 'package.json')}`)
+  }
+  const rawRepo = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url
+  if (typeof rawRepo !== 'string' || !rawRepo.trim()) {
+    throw new Error(`Missing "repository" URL in ${join(repoDir, 'package.json')}`)
+  }
+  const normalized = rawRepo.trim().replace(/^git\+/, '').replace(/\/+$/, '').replace(/\.git$/i, '')
+  const parsed = new URL(normalized)
+  if (parsed.protocol !== 'https:' || parsed.search || parsed.hash || parsed.username || parsed.password) {
+    throw new Error(`Repository URL must be a clean https:// URL: ${rawRepo}`)
+  }
+  const segments = parsed.pathname.split('/').filter(Boolean)
+  if (segments.length < 2) {
+    throw new Error(`Repository URL must include owner and repository name: ${parsed.href}`)
+  }
+  const repoUrl = `${parsed.origin}/${segments.join('/')}`
+  const author = segments[0]
+  return {
+    name: pkg.name,
+    repoUrl,
+    author,
+    indexUrl: `git+${repoUrl}.git?ref=${INDEX_BRANCH}`,
+  }
 }
 
 function git(repoDir, args, { capture = true, env } = {}) {
@@ -192,11 +207,11 @@ function readInlineIcon(repoDir, commit) {
 }
 
 /**
- * Collect one plugin's format-1 market index entry from a local git repository or bare clone.
+ * Collect one plugin's format-1 market index entry from its own git repository.
  * @param {string} repoDir
- * @param {{ name: string, repoUrl: string, author: string }} pluginSpec
+ * @param {{ name: string, repoUrl: string, author: string }} [pluginSpec]
  */
-export function collectRepoPluginEntry(repoDir, pluginSpec) {
+export function collectRepoPluginEntry(repoDir, pluginSpec = resolveRepoMeta(repoDir)) {
   const candidates = resolveCandidateCommits(repoDir)
   const byVersion = new Map()
 
@@ -361,40 +376,16 @@ export function validateMarketIndex(index) {
 }
 
 /**
- * Build the combined format-1 market index across all tracked plugins.
- * @param {{ localRepos?: Record<string, string> }} [options]
+ * Build a self-contained format-1 market index for the given plugin repository.
+ * @param {string} [repoDir]
  */
-export function buildMarketIndex({ localRepos = {} } = {}) {
-  const plugins = []
-  for (const spec of PLUGINS) {
-    const localPath = localRepos[spec.name]
-    if (localPath) {
-      plugins.push(collectRepoPluginEntry(localPath, spec))
-      continue
-    }
-    const tempDir = mkdtempSync(join(tmpdir(), `dsh-index-${spec.name}-`))
-    try {
-      const bareDir = join(tempDir, 'repo.git')
-      execFileSync('git', ['clone', '--bare', spec.cloneUrl, bareDir], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
-      plugins.push(collectRepoPluginEntry(bareDir, spec))
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true })
-    }
-  }
-
+export function buildMarketIndex(repoDir = process.cwd()) {
+  const plugin = collectRepoPluginEntry(repoDir, resolveRepoMeta(repoDir))
   const index = {
     format: 1,
-    title: {
-      en: 'melo7up DSH Plugins',
-      zh: 'melo7up 的 DSH 插件',
-    },
-    description: {
-      en: 'Self-maintained DeepSeek Harness plugins by melo7up.',
-      zh: 'melo7up 自维护的 DeepSeek Harness 插件索引。',
-    },
-    plugins,
+    title: plugin.title ?? { en: plugin.name },
+    ...(plugin.description ? { description: plugin.description } : {}),
+    plugins: [plugin],
   }
   return validateMarketIndex(index)
 }
@@ -404,22 +395,25 @@ function redactError(message) {
 }
 
 /**
- * Publish the validated index.json to an orphan branch without modifying the main branch.
+ * Publish the validated index.json to this repository's orphan branch without modifying main.
  * @param {any} index
- * @param {{ remoteUrl?: string, branch?: string, authorName?: string, authorEmail?: string }} [options]
+ * @param {{ repoDir?: string, remoteUrl?: string, branch?: string, authorName?: string, authorEmail?: string }} [options]
  */
 export function publishMarketIndex(index, {
-  remoteUrl = INDEX_REPO_SSH,
+  repoDir = process.cwd(),
+  remoteUrl,
   branch = INDEX_BRANCH,
   authorName,
   authorEmail,
 } = {}) {
   validateMarketIndex(index)
+  const { author, indexUrl } = resolveRepoMeta(repoDir)
+  const targetRemote = remoteUrl || git(repoDir, ['remote', 'get-url', 'origin']).trim()
   const tempDir = mkdtempSync(join(tmpdir(), 'dsh-index-publish-'))
   try {
     let branchExists = false
     try {
-      const out = execFileSync('git', ['ls-remote', '--heads', remoteUrl, `refs/heads/${branch}`], {
+      const out = execFileSync('git', ['ls-remote', '--heads', targetRemote, `refs/heads/${branch}`], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
       }).trim()
@@ -431,7 +425,7 @@ export function publishMarketIndex(index, {
     const workDir = join(tempDir, 'work')
     if (branchExists) {
       try {
-        execFileSync('git', ['clone', '--depth', '1', '--branch', branch, remoteUrl, workDir], {
+        execFileSync('git', ['clone', '--depth', '1', '--branch', branch, targetRemote, workDir], {
           stdio: ['ignore', 'pipe', 'pipe'],
         })
       } catch (error) {
@@ -440,13 +434,13 @@ export function publishMarketIndex(index, {
     } else {
       execFileSync('git', ['init', workDir], { stdio: ['ignore', 'pipe', 'pipe'] })
       git(workDir, ['checkout', '-b', branch])
-      git(workDir, ['remote', 'add', 'origin', remoteUrl])
+      git(workDir, ['remote', 'add', 'origin', targetRemote])
     }
 
     writeFileSync(join(workDir, 'index.json'), `${JSON.stringify(index, null, 2)}\n`, 'utf8')
 
     if (!git(workDir, ['status', '--porcelain']).trim()) {
-      return { updated: false, branch, indexUrl: INDEX_SOURCE_URL }
+      return { updated: false, branch, indexUrl }
     }
 
     const env = {}
@@ -466,10 +460,10 @@ export function publishMarketIndex(index, {
       hasUser = false
     }
     if (!hasUser && !authorName) {
-      git(workDir, ['config', 'user.name', 'melo7up'])
+      git(workDir, ['config', 'user.name', author])
     }
     if (!hasUser && !authorEmail) {
-      git(workDir, ['config', 'user.email', '54271447+melo7up@users.noreply.github.com'])
+      git(workDir, ['config', 'user.email', `${author}@users.noreply.github.com`])
     }
 
     git(workDir, ['add', 'index.json'])
@@ -479,7 +473,7 @@ export function publishMarketIndex(index, {
     } catch (error) {
       throw new Error(`Failed to push index branch "${branch}": ${redactError(error instanceof Error ? error.message : error)}`)
     }
-    return { updated: true, branch, indexUrl: INDEX_SOURCE_URL }
+    return { updated: true, branch, indexUrl }
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
   }
@@ -505,20 +499,11 @@ function parseCliArgs(argv) {
 
 function main() {
   const args = parseCliArgs(process.argv.slice(2))
-  const localRepos = {}
-  try {
-    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'))
-    if (PLUGINS.some((p) => p.name === pkg.name)) {
-      localRepos[pkg.name] = process.cwd()
-    }
-  } catch {
-    // run outside a plugin repo
-  }
-
-  const index = buildMarketIndex({ localRepos })
+  const repoDir = process.cwd()
+  const index = buildMarketIndex(repoDir)
   if (args.outPath) {
-    writeFileSync(resolve(args.outPath), `${JSON.stringify(index, null, 2)}\n`, 'utf8')
-    console.log(`Wrote market index to ${resolve(args.outPath)}`)
+    writeFileSync(args.outPath, `${JSON.stringify(index, null, 2)}\n`, 'utf8')
+    console.log(`Wrote market index to ${args.outPath}`)
   }
   if (args.dryRun || (!args.publish && !args.outPath)) {
     for (const plugin of index.plugins) {
@@ -528,6 +513,7 @@ function main() {
   }
   if (args.publish) {
     const result = publishMarketIndex(index, {
+      repoDir,
       ...(args.remoteUrl ? { remoteUrl: args.remoteUrl } : {}),
       ...(args.branch ? { branch: args.branch } : {}),
       ...(process.env.GIT_AUTHOR_NAME ? { authorName: process.env.GIT_AUTHOR_NAME } : {}),

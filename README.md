@@ -58,7 +58,7 @@ dsh plugin --profile <name> add /absolute/path/to/dsh-wait-reply
 
 ### 维护者发布
 
-仓库已配置 `.github/workflows/release.yml`、`tools/release.mjs` 和共享索引生成器 `tools/market-index.mjs`（完全基于 GitHub，无需 npm 账号或额外 Secret）：
+仓库已配置 `.github/workflows/release.yml`、`tools/release.mjs` 和本仓库独立的索引生成器 `tools/market-index.mjs`（完全基于 GitHub，无需 npm 账号或额外 Secret）：
 
 ```sh
 npm run release                         # patch 递增，如 0.1.8 -> 0.1.9
@@ -70,8 +70,8 @@ npm run release -- --no-push            # 仅本地提交，不推送
 ```
 
 推送到 `main` 后：
-- 本地 `release` 脚本会立即把最新提交同步写入 `melo7up/dsh-wait-reply` 的 `dsh-index` 分支 `index.json`。
-- GitHub Actions 会自动运行单元测试、创建 `vX.Y.Z` tag 与 GitHub Release，并再次刷新 `dsh-index` 分支索引。
+- 本地 `release` 脚本会立即把最新提交同步写入本仓库自己的 `dsh-index` 分支 `index.json`。
+- GitHub Actions 会自动运行单元测试、创建 `vX.Y.Z` tag 与 GitHub Release，并刷新本仓库的 `dsh-index` 分支索引。
 
 ## 关闭
 

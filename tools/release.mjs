@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { buildMarketIndex, INDEX_SOURCE_URL, publishMarketIndex } from './market-index.mjs'
+import { buildMarketIndex, publishMarketIndex, resolveRepoMeta } from './market-index.mjs'
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 
@@ -177,10 +177,11 @@ function main() {
     console.log(`Released v${nextVersion} to origin/main.`)
     try {
       const repoRoot = fileURLToPath(new URL('..', import.meta.url))
-      const index = buildMarketIndex({ localRepos: { [pkg.name]: repoRoot } })
-      const published = publishMarketIndex(index)
+      const { indexUrl } = resolveRepoMeta(repoRoot)
+      const index = buildMarketIndex(repoRoot)
+      const published = publishMarketIndex(index, { repoDir: repoRoot })
       console.log(published.updated
-        ? `Updated DSH plugin index (${published.branch}): ${INDEX_SOURCE_URL}`
+        ? `Updated DSH plugin index (${published.branch}): ${indexUrl}`
         : `DSH plugin index (${published.branch}) is already up to date.`)
     } catch (error) {
       console.warn(`Warning: failed to update DSH plugin index automatically: ${error instanceof Error ? error.message : String(error)}`)

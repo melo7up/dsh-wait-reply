@@ -76,4 +76,4 @@ jobs:
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
-          node tools/market-index.mjs --publish --remote "https://x-access-token:${GH_TOKEN}@github.com/melo7up/dsh-wait-reply.git"
+          node tools/market-index.mjs --publish --remote "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
