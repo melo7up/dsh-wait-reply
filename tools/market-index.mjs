@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-export const INDEX_BRANCH = 'dsh-index'
+export const INDEX_CATALOG_REPO_SSH = 'git@github.com:melo7up/dsh-plugins.git'
+export const INDEX_CATALOG_URL = 'https://github.com/melo7up/dsh-plugins'
+export const INDEX_CATALOG_BRANCH = 'main'
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 const COMMIT_RE = /^[0-9a-f]{40}$/
@@ -64,7 +66,7 @@ export function compareSemver(a, b) {
 }
 
 /**
- * Read package name, canonical HTTPS repository URL, author, and index URL from a repo's package.json.
+ * Read package name, canonical HTTPS repository URL, author, and catalog URL from a repo's package.json.
  * @param {string} repoDir
  */
 export function resolveRepoMeta(repoDir) {
@@ -91,7 +93,7 @@ export function resolveRepoMeta(repoDir) {
     name: pkg.name,
     repoUrl,
     author,
-    indexUrl: `git+${repoUrl}.git?ref=${INDEX_BRANCH}`,
+    indexUrl: INDEX_CATALOG_URL,
   }
 }
 
@@ -376,7 +378,7 @@ export function validateMarketIndex(index) {
 }
 
 /**
- * Build a self-contained format-1 market index for the given plugin repository.
+ * Build a format-1 index containing only the current repository's plugin entry.
  * @param {string} [repoDir]
  */
 export function buildMarketIndex(repoDir = process.cwd()) {
@@ -390,57 +392,74 @@ export function buildMarketIndex(repoDir = process.cwd()) {
   return validateMarketIndex(index)
 }
 
+/**
+ * Replace an existing plugin entry in place or append it, preserving all other entries.
+ * @param {any} existingIndex
+ * @param {any} entry
+ */
+export function mergePluginEntry(existingIndex, entry) {
+  const base = existingIndex && typeof existingIndex === 'object' && !Array.isArray(existingIndex)
+    ? existingIndex
+    : {
+        format: 1,
+        title: { en: 'melo7up DSH Plugins', zh: 'melo7up 的 DSH 插件' },
+        description: {
+          en: 'Self-maintained DeepSeek Harness plugins by melo7up.',
+          zh: 'melo7up 自维护的 DeepSeek Harness 插件列表。',
+        },
+        plugins: [],
+      }
+
+  const list = Array.isArray(base.plugins) ? [...base.plugins] : []
+  const pos = list.findIndex((item) => item?.name === entry.name)
+  if (pos === -1) {
+    list.push(entry)
+  } else {
+    list[pos] = entry
+  }
+
+  return validateMarketIndex({
+    ...base,
+    format: 1,
+    plugins: list,
+  })
+}
+
 function redactError(message) {
   return String(message).replace(/https:\/\/[^@\s/]+@/g, 'https://***@')
 }
 
 /**
- * Publish the validated index.json to this repository's orphan branch without modifying main.
- * @param {any} index
- * @param {{ repoDir?: string, remoteUrl?: string, branch?: string, authorName?: string, authorEmail?: string }} [options]
+ * Update this plugin's entry inside the dedicated catalog repository's index.json.
+ * @param {any} entry
+ * @param {{ repoDir?: string, catalogRemote?: string, branch?: string, authorName?: string, authorEmail?: string }} [options]
  */
-export function publishMarketIndex(index, {
+export function publishPluginToCatalog(entry, {
   repoDir = process.cwd(),
-  remoteUrl,
-  branch = INDEX_BRANCH,
+  catalogRemote = INDEX_CATALOG_REPO_SSH,
+  branch = INDEX_CATALOG_BRANCH,
   authorName,
   authorEmail,
 } = {}) {
-  validateMarketIndex(index)
-  const { author, indexUrl } = resolveRepoMeta(repoDir)
-  const targetRemote = remoteUrl || git(repoDir, ['remote', 'get-url', 'origin']).trim()
-  const tempDir = mkdtempSync(join(tmpdir(), 'dsh-index-publish-'))
+  const { author } = resolveRepoMeta(repoDir)
+  const tempDir = mkdtempSync(join(tmpdir(), 'dsh-catalog-publish-'))
   try {
-    let branchExists = false
-    try {
-      const out = execFileSync('git', ['ls-remote', '--heads', targetRemote, `refs/heads/${branch}`], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }).trim()
-      branchExists = out.length > 0
-    } catch (error) {
-      throw new Error(`Failed to query index branch "${branch}": ${redactError(error instanceof Error ? error.message : error)}`)
-    }
-
     const workDir = join(tempDir, 'work')
-    if (branchExists) {
-      try {
-        execFileSync('git', ['clone', '--depth', '1', '--branch', branch, targetRemote, workDir], {
-          stdio: ['ignore', 'pipe', 'pipe'],
-        })
-      } catch (error) {
-        throw new Error(`Failed to clone index branch "${branch}": ${redactError(error instanceof Error ? error.message : error)}`)
-      }
-    } else {
-      execFileSync('git', ['init', workDir], { stdio: ['ignore', 'pipe', 'pipe'] })
-      git(workDir, ['checkout', '-b', branch])
-      git(workDir, ['remote', 'add', 'origin', targetRemote])
+    try {
+      execFileSync('git', ['clone', '--depth', '1', '--branch', branch, catalogRemote, workDir], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch (error) {
+      throw new Error(`Failed to clone catalog repo: ${redactError(error instanceof Error ? error.message : error)}`)
     }
 
-    writeFileSync(join(workDir, 'index.json'), `${JSON.stringify(index, null, 2)}\n`, 'utf8')
+    const indexPath = join(workDir, 'index.json')
+    const existing = existsSync(indexPath) ? JSON.parse(readFileSync(indexPath, 'utf8')) : null
+    const merged = mergePluginEntry(existing, entry)
+    writeFileSync(indexPath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8')
 
     if (!git(workDir, ['status', '--porcelain']).trim()) {
-      return { updated: false, branch, indexUrl }
+      return { updated: false, branch, indexUrl: INDEX_CATALOG_URL }
     }
 
     const env = {}
@@ -467,13 +486,13 @@ export function publishMarketIndex(index, {
     }
 
     git(workDir, ['add', 'index.json'])
-    git(workDir, ['commit', '-m', 'chore: update DSH plugin market index'], { env })
+    git(workDir, ['commit', '-m', `chore: update ${entry.name} in DSH plugin index`], { env })
     try {
       git(workDir, ['push', 'origin', `HEAD:refs/heads/${branch}`], { env })
     } catch (error) {
-      throw new Error(`Failed to push index branch "${branch}": ${redactError(error instanceof Error ? error.message : error)}`)
+      throw new Error(`Failed to push catalog repo: ${redactError(error instanceof Error ? error.message : error)}`)
     }
-    return { updated: true, branch, indexUrl }
+    return { updated: true, branch, indexUrl: INDEX_CATALOG_URL }
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
   }
@@ -482,47 +501,42 @@ export function publishMarketIndex(index, {
 function parseCliArgs(argv) {
   let publish = false
   let dryRun = false
-  let remoteUrl
+  let catalogRemote
   let branch
-  let outPath
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--publish') publish = true
     else if (arg === '--dry-run') dryRun = true
-    else if (arg === '--remote') remoteUrl = argv[++i]
+    else if (arg === '--remote') catalogRemote = argv[++i]
     else if (arg === '--branch') branch = argv[++i]
-    else if (arg === '--out') outPath = argv[++i]
     else throw new Error(`Unknown option: ${arg}`)
   }
-  return { publish, dryRun, remoteUrl, branch, outPath }
+  return { publish, dryRun, catalogRemote, branch }
 }
 
 function main() {
   const args = parseCliArgs(process.argv.slice(2))
   const repoDir = process.cwd()
-  const index = buildMarketIndex(repoDir)
-  if (args.outPath) {
-    writeFileSync(args.outPath, `${JSON.stringify(index, null, 2)}\n`, 'utf8')
-    console.log(`Wrote market index to ${args.outPath}`)
-  }
-  if (args.dryRun || (!args.publish && !args.outPath)) {
-    for (const plugin of index.plugins) {
-      console.log(`${plugin.name}: ${plugin.versions.map((v) => `${v.version} (${v.source.commit.slice(0, 8)})`).join(', ')}`)
-    }
+  const entry = collectRepoPluginEntry(repoDir)
+  validateMarketIndex({
+    format: 1,
+    title: entry.title ?? { en: entry.name },
+    plugins: [entry],
+  })
+  if (args.dryRun || !args.publish) {
+    console.log(`${entry.name}: ${entry.versions.map((v) => `${v.version} (${v.source.commit.slice(0, 8)})`).join(', ')}`)
     return
   }
-  if (args.publish) {
-    const result = publishMarketIndex(index, {
-      repoDir,
-      ...(args.remoteUrl ? { remoteUrl: args.remoteUrl } : {}),
-      ...(args.branch ? { branch: args.branch } : {}),
-      ...(process.env.GIT_AUTHOR_NAME ? { authorName: process.env.GIT_AUTHOR_NAME } : {}),
-      ...(process.env.GIT_AUTHOR_EMAIL ? { authorEmail: process.env.GIT_AUTHOR_EMAIL } : {}),
-    })
-    console.log(result.updated
-      ? `Updated ${result.branch} index: ${result.indexUrl}`
-      : `Index branch ${result.branch} is already up to date.`)
-  }
+  const result = publishPluginToCatalog(entry, {
+    repoDir,
+    ...(args.catalogRemote ? { catalogRemote: args.catalogRemote } : {}),
+    ...(args.branch ? { branch: args.branch } : {}),
+    ...(process.env.GIT_AUTHOR_NAME ? { authorName: process.env.GIT_AUTHOR_NAME } : {}),
+    ...(process.env.GIT_AUTHOR_EMAIL ? { authorEmail: process.env.GIT_AUTHOR_EMAIL } : {}),
+  })
+  console.log(result.updated
+    ? `Updated DSH plugin catalog: ${result.indexUrl}`
+    : `DSH plugin catalog is already up to date (${result.indexUrl}).`)
 }
 
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href

@@ -29,7 +29,7 @@
 2. 切换到顶部 **发现** 标签页 → 点击 **添加索引源** → 粘贴以下地址保存：
 
 ```text
-git+https://github.com/melo7up/dsh-wait-reply.git?ref=dsh-index
+https://github.com/melo7up/dsh-plugins
 ```
 
 3. 在列表中找到 **等待回复** 点击安装；后续有新版本时，**发现**页会直接显示 **更新** 按钮。
@@ -54,11 +54,11 @@ dsh plugin --profile <name> add /absolute/path/to/dsh-wait-reply
 
 ### 用户更新
 
-订阅 `git+https://github.com/melo7up/dsh-wait-reply.git?ref=dsh-index` 后，打开 DSH **插件 → 发现** 即可看到可用的新版本并原地点击 **更新**（兼容现有的 GitHub 安装，无需卸载重装）。
+订阅 `https://github.com/melo7up/dsh-plugins` 后，打开 DSH **插件 → 发现** 即可看到可用的新版本并原地点击 **更新**（兼容现有的 GitHub 安装，无需卸载重装）。
 
 ### 维护者发布
 
-仓库已配置 `.github/workflows/release.yml`、`tools/release.mjs` 和本仓库独立的索引生成器 `tools/market-index.mjs`（完全基于 GitHub，无需 npm 账号或额外 Secret）：
+仓库已配置 `.github/workflows/release.yml`、`tools/release.mjs` 和索引更新脚本 `tools/market-index.mjs`（完全基于 GitHub，无需 npm 账号或额外 Secret）：
 
 ```sh
 npm run release                         # patch 递增，如 0.1.8 -> 0.1.9
@@ -70,8 +70,8 @@ npm run release -- --no-push            # 仅本地提交，不推送
 ```
 
 推送到 `main` 后：
-- 本地 `release` 脚本会立即把最新提交同步写入本仓库自己的 `dsh-index` 分支 `index.json`。
-- GitHub Actions 会自动运行单元测试、创建 `vX.Y.Z` tag 与 GitHub Release，并刷新本仓库的 `dsh-index` 分支索引。
+- 本地 `release` 脚本会立即把最新提交同步写入独立目录仓库 `melo7up/dsh-plugins` 的 `index.json`。
+- GitHub Actions 会自动运行单元测试并创建 `vX.Y.Z` tag 与 GitHub Release。
 
 ## 关闭
 

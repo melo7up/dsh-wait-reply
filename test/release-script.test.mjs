@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { buildMarketIndex, collectRepoPluginEntry, validateMarketIndex } from '../tools/market-index.mjs'
+import { buildMarketIndex, collectRepoPluginEntry, mergePluginEntry, validateMarketIndex } from '../tools/market-index.mjs'
 import { bumpVersion, parseReleaseArgs } from '../tools/release.mjs'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -97,4 +97,43 @@ test('validateMarketIndex rejects invalid commit SHA, relative icon, and missing
       }],
     }],
   }), /40-hex-digit SHA/)
+})
+
+test('mergePluginEntry replaces existing plugin in place and appends new plugins without dropping others', () => {
+  const other = {
+    name: 'other-plugin',
+    versions: [{
+      version: '1.0.0',
+      publishTimestamp: 1700000000,
+      source: { type: 'git', url: 'https://github.com/a/other', commit: 'a'.repeat(40) },
+    }],
+  }
+  const initial = {
+    format: 1,
+    title: { en: 'Catalog' },
+    plugins: [other],
+  }
+  const entry1 = {
+    name: 'demo-plugin',
+    versions: [{
+      version: '1.0.0',
+      publishTimestamp: 1700000001,
+      source: { type: 'git', url: 'https://github.com/a/demo', commit: 'b'.repeat(40) },
+    }],
+  }
+  const appended = mergePluginEntry(initial, entry1)
+  assert.deepEqual(appended.plugins.map((p) => p.name), ['other-plugin', 'demo-plugin'])
+
+  const entry2 = {
+    name: 'demo-plugin',
+    versions: [{
+      version: '1.0.1',
+      publishTimestamp: 1700000002,
+      source: { type: 'git', url: 'https://github.com/a/demo', commit: 'c'.repeat(40) },
+    }],
+  }
+  const replaced = mergePluginEntry(appended, entry2)
+  assert.deepEqual(replaced.plugins.map((p) => p.name), ['other-plugin', 'demo-plugin'])
+  assert.equal(replaced.plugins[0].versions[0].version, '1.0.0')
+  assert.equal(replaced.plugins[1].versions[0].version, '1.0.1')
 })

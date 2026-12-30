@@ -1,4 +1,4 @@
-name: Release and update DSH index
+name: Release
 
 on:
   push:
@@ -67,13 +67,3 @@ jobs:
             EXTRA_ARGS+=(--prerelease)
           fi
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes "${EXTRA_ARGS[@]}"
-
-      - name: Update DSH plugin market index
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GIT_AUTHOR_NAME: github-actions[bot]
-          GIT_COMMITTER_NAME: github-actions[bot]
-          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-        run: |
-          node tools/market-index.mjs --publish --remote "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
